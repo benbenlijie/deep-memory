@@ -79,7 +79,14 @@ The current local-first backend should be recorded when running the command. In 
 
 ## Harder v2 slice and ranking metrics
 
-`evals/data/zh_memory_retrieval_v2.jsonl` adds 20 deterministic multi-memory cases. Every case has at least three memories, an explicit `is_target: true` label, and realistic distractors such as stale preferences, near-duplicate project facts, obsolete commands, and mixed Chinese/English technical terms.
+`evals/data/zh_memory_retrieval_v2.jsonl` contains 30 deterministic multi-memory cases. Every case has at least three memories, an explicit `is_target: true` label, and realistic distractors such as stale preferences, near-duplicate project facts, obsolete commands, and mixed Chinese/English technical terms.
+
+Cases 21–30 form a dedicated mixed-language slice. They stress English/Chinese aliases
+(`vector DB` / `向量数据库`, `Text-to-SQL` / `NL2SQL`, `HITL` /
+`human-in-the-loop`), case differences, and punctuation-bearing identifiers such as
+`MCP/JSON-RPC`, `.jsonl`, `--workspace-id`, `Qwen2.5-7B-Instruct`, and `SKILL.md`.
+Each row records the intended behavior in `notes`, marks the expected top memory with
+`is_target`, and pins content anchors in `expected_keywords`.
 
 Run it with ranking output:
 
@@ -89,9 +96,15 @@ uv run python evals/chinese_retrieval_eval.py --data evals/data/zh_memory_retrie
 
 Current checked-in baseline:
 
-- top-k keyword containment: `passed=20/20`, `accuracy=1.0`;
-- top-1 accuracy: `top1_passed=20/20`, `top1_accuracy=1.0`;
-- mean reciprocal rank: `mrr=1.0`.
+- top-k keyword containment: `passed=30/30`, `accuracy=1.0`;
+- top-1 accuracy: `top1_passed=24/30`, `top1_accuracy=0.8`;
+- mean reciprocal rank: `mrr=0.889`.
+
+The original 20 cases remain `20/20` at top-1. The new mixed-language slice is deliberately
+harder: `4/10` at top-1 with `MRR=0.667`. Its misses expose concrete normalization gaps
+around slash spacing, case, hyphenated aliases, dotted extensions/model ids, and compound
+`Agent Skill` wording. These labels are kept as expected targets rather than weakened to match
+the current ranking, so future retrieval changes can measure a real improvement.
 
 This v2 slice is still synthetic and intentionally small. It is useful as a cheap CI regression for ranking and distractor robustness, not as proof that the retriever is production-grade across open-domain Chinese memory workloads.
 
