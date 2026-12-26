@@ -52,6 +52,31 @@ class KeywordEmbeddingBackend(DeterministicEmbeddingBackend):
 runner = CliRunner()
 
 
+@pytest.mark.parametrize("mode", ["fts5", "hybrid"])
+def test_search_rewards_stronger_bm25_match(tmp_path, mode):
+    mem = DeepMemory(tmp_path / "memory.db", embedding_backend=KeywordEmbeddingBackend())
+    # Both matches have the same embedding, importance and length. Only one
+    # contains the second query term, which is rare in this three-row corpus.
+    partial = mem.add("test checklist", kind="semantic", importance=0.8)
+    exact = mem.add("test coverage", kind="semantic", importance=0.8)
+    mem.add("deploy notes", kind="semantic", importance=0.8)
+
+    results = mem.search("test coverage", limit=2, retrieval_mode=mode)
+
+    assert [result.record.id for result in results] == [exact.id, partial.id]
+    assert results[0].score > results[1].score
+
+
+def test_search_keeps_lone_bm25_hit_ahead_of_partial_token_overlap(tmp_path):
+    mem = DeepMemory(tmp_path / "memory.db")
+    hit = mem.add("alpha 操作指南", kind="semantic", importance=0.8)
+    overlap = mem.add("前缀怎么使用后缀 beta 游戏", kind="semantic", importance=0.8)
+
+    results = mem.search("alpha 怎么使用", limit=2, retrieval_mode="fts5")
+
+    assert [result.record.id for result in results] == [hit.id, overlap.id]
+
+
 def test_search_hybrid_mode_finds_pytest_from_test_query(tmp_path):
     mem = DeepMemory(tmp_path / "memory.db", embedding_backend=KeywordEmbeddingBackend())
     target = mem.add("use pytest for regression coverage", kind="procedural", importance=0.9)
