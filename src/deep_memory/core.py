@@ -1216,19 +1216,20 @@ class DeepMemory:
 
         results: list[SearchResult] = []
         ref = now or datetime.now(timezone.utc)
-        lexical_values = [candidate.lexical_score for candidate in candidate_map.values() if candidate.lexical_score is not None]
+        lexical_scores = _lexical_scores(fts_candidates)
+        lexical_values = list(lexical_scores.values())
         vector_values = [candidate.vector_score for candidate in candidate_map.values() if candidate.vector_score is not None]
         hybrid_alpha = _hybrid_alpha()
         for candidate in candidate_map.values():
             record = candidate.record
             decay = forgetting_decay(record.created_at, record.importance, ref, kind=record.kind)
-            lexical = _normalize_lexical_score(candidate.lexical_score, lexical_values)
-            vector = _normalize_dense_score(candidate.vector_score, vector_values)
+            vector = _normalize_score(candidate.vector_score, vector_values)
             if effective_mode == "fts5":
-                retrieval_score = _absolute_lexical_score(candidate.lexical_score)
+                retrieval_score = lexical_scores.get(record.id, 0.0)
             elif effective_mode == "vector":
                 retrieval_score = vector
             else:
+                lexical = _normalize_score(lexical_scores.get(record.id), lexical_values)
                 retrieval_score = hybrid_alpha * lexical + (1.0 - hybrid_alpha) * vector
             score = (
                 retrieval_score * 0.55 + record.importance * 0.25 + record.confidence * 0.15 + decay * 0.05
@@ -2248,21 +2249,22 @@ def _score_bucket(score: float) -> str:
     return "0.75-1.00"
 
 
-def _absolute_lexical_score(score: float | None) -> float:
-    if score is None:
-        return 0.0
-    return 1.0 / (1.0 + abs(float(score)))
+def _lexical_scores(candidates: list[RetrievalCandidate]) -> dict[str, float]:
+    # FTS5 bm25() is more negative for stronger matches, so the reciprocal
+    # is a penalty. Reflect it within its observed range to keep the same
+    # scale against token-overlap supplements and leave lone or tied hits alone.
+    penalties = {
+        candidate.record.id: 1.0 / (1.0 + abs(candidate.lexical_score))
+        for candidate in candidates
+        if candidate.lexical_score is not None
+    }
+    if not penalties:
+        return {}
+    low, high = min(penalties.values()), max(penalties.values())
+    return {key: low + (high - penalty) for key, penalty in penalties.items()}
 
 
-def _normalize_lexical_score(score: float | None, all_scores: list[float]) -> float:
-    if score is None:
-        return 0.0
-    lexical = _absolute_lexical_score(score)
-    normalized_scores = [_absolute_lexical_score(value) for value in all_scores]
-    return _minmax_normalize(lexical, normalized_scores)
-
-
-def _normalize_dense_score(score: float | None, all_scores: list[float]) -> float:
+def _normalize_score(score: float | None, all_scores: list[float]) -> float:
     if score is None:
         return 0.0
     return _minmax_normalize(float(score), all_scores)
